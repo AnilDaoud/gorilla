@@ -11,7 +11,7 @@ A faithful recreation of the classic QBasic GORILLA.BAS (1991) as a single self-
 - Destructible buildings with permanent holes
 - Wind mechanic affecting banana trajectory
 - Pixel-accurate building collision (bounding-box for gorillas, see below), sampled every 2px along the banana's path so fast throws can't tunnel through walls
-- Computer opponent that searches for a shot and gets more accurate as it misses
+- Computer opponent that searches for a clear shot across angles and gets more accurate as it misses
 - PC speaker-style sound effects (Web Audio API square waves) with a mute toggle
 - Feedback on invalid angle/velocity input
 - Built-in 5x7 bitmap font
@@ -23,7 +23,7 @@ A faithful recreation of the classic QBasic GORILLA.BAS (1991) as a single self-
 ## How to Play
 
 1. Open `gorilla.html` in any modern browser
-2. Press any key except `M` to start (`M` toggles mute instead), then configure players, names and points-to-win (1-99), confirming each field with Enter. Typing in a field replaces its default value
+2. Press any key except `M` (or click/tap the screen) to start (`M` toggles mute instead), then configure players, names and points-to-win (1-99), confirming each field with Enter. Typing in a field replaces its default value
 3. Enter an angle (0-90) and velocity (1-200) to throw a banana at your opponent. Out-of-range values are rejected with a message
 4. First to reach the target score wins; at game over press `Y` to play again or `N` to return to the title screen
 5. Press Escape at any time to return to the title screen

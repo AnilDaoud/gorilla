@@ -16,7 +16,7 @@ canvas {
 }
 .wrap { display: flex; flex-direction: column; align-items: stretch; }
 .sub-bar { margin-top: 4px; display: flex; justify-content: space-between; align-items: center; }
-.src { font-family: monospace; font-size: 12px; }
+.src { font-family: monospace; font-size: 12px; margin-left: auto; }
 .src a { color: #555; text-decoration: none; }
 .src a:hover { color: #aaa; }
 #muteToggle {
@@ -45,8 +45,8 @@ canvas {
   touch-action: manipulation;
   cursor: pointer;
 }
-.np-btn:active { background: #555; }
-.np-wide { grid-column: span 2; }
+.np-btn:active, .np-btn.pressed { background: #555; }
+.np-wide { grid-column: 1 / -1; }
 @media (orientation: landscape) and (max-height: 500px) {
   .wrap.landscape { flex-direction: row; align-items: center; }
   .wrap.landscape #numpad {
@@ -65,7 +65,7 @@ canvas {
 <div class="wrap">
   <canvas id="game" width="640" height="350" aria-label="GORILLA.BAS game canvas"></canvas>
   <div class="sub-bar">
-    <button id="muteToggle" title="Mute" aria-label="Toggle mute">&#x1f50a;</button>
+    <button id="muteToggle" type="button" title="Mute" aria-label="Mute" aria-pressed="false">&#x1f50a;</button>
     <div class="src"><a href="https://github.com/AnilDaoud/gorilla">source</a></div>
   </div>
   <div id="numpad">
@@ -85,7 +85,7 @@ canvas {
     <button class="np-btn" data-key="0">0</button>
     <button class="np-btn" data-key="n">N</button>
     <button class="np-btn" data-key="Enter" aria-label="Confirm">Go</button>
-    <button class="np-btn np-wide" aria-label="Toggle mute" id="muteBtn">Mute</button>
+    <button class="np-btn np-wide" type="button" aria-label="Mute" aria-pressed="false" id="muteBtn">Mute</button>
   </div>
 </div>
 <script>
@@ -146,12 +146,15 @@ const SUN_X = W / 2;              // sun position
 const SUN_Y = 20;
 
 const numpadEl = document.getElementById('numpad');
-const isTouchDevice = window.matchMedia('(pointer: coarse)').matches;
-
 const wrapEl = document.querySelector('.wrap');
+const subBarEl = document.querySelector('.sub-bar');
+const muteToggleEl = document.getElementById('muteToggle');
+const muteBtnEl = document.getElementById('muteBtn');
+const isTouchDevice = window.matchMedia('(pointer: coarse)').matches;
 
 if (isTouchDevice) {
   numpadEl.style.display = 'grid';
+  muteToggleEl.style.display = 'none';
   document.body.style.justifyContent = 'flex-start';
 }
 
@@ -167,17 +170,18 @@ function autoScale() {
     if (landscape) {
       // Numpad beside canvas — subtract its fixed width + margin
       const availW = window.innerWidth - 160; // 156px pad + 4px margin
-      const s = Math.min(availW / W, window.innerHeight / H);
+      const s = Math.max(0.1, Math.min(availW / W, window.innerHeight / H));
       const cw = Math.floor(W * s);
       const ch = Math.floor(H * s);
       canvas.style.width = cw + 'px';
       canvas.style.height = ch + 'px';
       numpadEl.style.maxWidth = '';
     } else {
-      // Numpad below canvas — subtract its height
+      // Numpad below canvas — subtract numpad + sub-bar height and margins
       const padH = numpadEl.offsetHeight || 0;
-      const availH = window.innerHeight - padH - 20;
-      const s = Math.min(window.innerWidth / W, availH / H);
+      const barH = subBarEl.offsetHeight + 4;
+      const availH = window.innerHeight - padH - barH - 8;
+      const s = Math.max(0.1, Math.min(window.innerWidth / W, availH / H));
       const cw = Math.floor(W * s);
       const ch = Math.floor(H * s);
       canvas.style.width = cw + 'px';
@@ -185,7 +189,7 @@ function autoScale() {
       numpadEl.style.maxWidth = cw + 'px';
     }
   } else {
-    const barH = document.querySelector('.sub-bar').offsetHeight + 4;
+    const barH = subBarEl.offsetHeight + 4;
     const fit = Math.max(0.1, Math.min(window.innerWidth / W, (window.innerHeight - barH) / H));
     // Integer scale when the window is large enough, otherwise shrink to fit
     const s = fit >= 1 ? Math.floor(fit) : fit;
@@ -211,13 +215,25 @@ function pressNumpadButton(btn) {
 }
 
 let lastTouchTime = 0;
+let activeTouchBtn = null;
+function clearPressedBtn() {
+  if (activeTouchBtn) {
+    activeTouchBtn.classList.remove('pressed');
+    activeTouchBtn = null;
+  }
+}
 numpadEl.addEventListener('touchstart', function(e) {
   const btn = e.target.closest('.np-btn');
   if (!btn) return;
   e.preventDefault();
+  clearPressedBtn();
+  activeTouchBtn = btn;
+  btn.classList.add('pressed');
   lastTouchTime = Date.now();
   pressNumpadButton(btn);
 }, { passive: false });
+numpadEl.addEventListener('touchend', clearPressedBtn, { passive: true });
+numpadEl.addEventListener('touchcancel', clearPressedBtn, { passive: true });
 
 numpadEl.addEventListener('click', function(e) {
   if (Date.now() - lastTouchTime < 500) return;
@@ -227,11 +243,21 @@ numpadEl.addEventListener('click', function(e) {
   btn.blur(); // keep keyboard Enter/Space from re-triggering the button
 });
 
+canvas.addEventListener('click', function() {
+  ensureAudio();
+  if (game.state === 'TITLE') enterSetup();
+});
+
 function updateMuteUI() {
-  const toggle = document.getElementById('muteToggle');
-  toggle.textContent = game.muted ? '\u{1f507}' : '\u{1f50a}';
-  toggle.title = game.muted ? 'Unmute' : 'Mute';
-  document.getElementById('muteBtn').textContent = game.muted ? 'Unmute' : 'Mute';
+  const label = game.muted ? 'Unmute' : 'Mute';
+  const pressed = String(game.muted);
+  muteToggleEl.textContent = game.muted ? '\u{1f507}' : '\u{1f50a}';
+  muteToggleEl.title = label;
+  muteToggleEl.setAttribute('aria-label', label);
+  muteToggleEl.setAttribute('aria-pressed', pressed);
+  muteBtnEl.textContent = label;
+  muteBtnEl.setAttribute('aria-label', label);
+  muteBtnEl.setAttribute('aria-pressed', pressed);
 }
 
 function toggleMute() {
@@ -240,7 +266,7 @@ function toggleMute() {
   updateMuteUI();
 }
 
-document.getElementById('muteToggle').addEventListener('click', function() {
+muteToggleEl.addEventListener('click', function() {
   ensureAudio();
   toggleMute();
   this.blur(); // keep keyboard Enter/Space from re-triggering the button
@@ -276,7 +302,7 @@ function hexToRgb(hex) {
 }
 
 const SKY_RGB = hexToRgb(C.SKY);
-const GORILLA_RGB = hexToRgb(C.GORILLA);
+const BLDG_COLORS = [C.BLDG_GREY, C.BLDG_RED, C.BLDG_CYAN];
 
 function darkenHex(hex, amount) {
   const rgb = hexToRgb(hex);
@@ -372,14 +398,15 @@ function drawText(str, x, y, color, scale) {
 
 function textWidth(str, scale) {
   scale = scale || 1;
+  if (!str.length) return 0;
   return str.length * (FONT_W + FONT_SPACING) * scale - FONT_SPACING * scale;
 }
 
 function drawBlinkingCursor(x, y, text, scale, color) {
-  game.cursorTimer++;
+  scale = scale || 1;
   if (game.cursorTimer % 30 < 15) {
-    const curX = x + textWidth(text, scale) + 2;
-    fillRect(curX, y, 4, 7, color);
+    const curX = x + textWidth(text, scale) + (text.length ? 2 * scale : 0);
+    fillRect(curX, y, 4 * scale, 7 * scale, color);
   }
 }
 
@@ -443,6 +470,7 @@ function restoreScene() {
 
 // Clear a circular area in the scene buffer to sky
 function clearSceneCircle(cx, cy, r) {
+  if (!sceneData) return;
   const sr = SKY_RGB[0], sg = SKY_RGB[1], sb = SKY_RGB[2];
   const rr = Math.ceil(r);
   for (let dy = -rr; dy <= rr; dy++) {
@@ -507,7 +535,16 @@ function unlockAudio() {
     src.buffer = audioCtx.createBuffer(1, 1, 22050);
     src.connect(audioCtx.destination);
     src.start(0);
-    audioUnlocked = true;
+    if (audioCtx.state === 'running') {
+      audioUnlocked = true;
+    } else if (audioCtx.state === 'suspended') {
+      const p = audioCtx.resume();
+      if (p && p.then) {
+        p.then(function() {
+          if (audioCtx && audioCtx.state === 'running') audioUnlocked = true;
+        }, function() {});
+      }
+    }
   } catch (err) { /* ignore */ }
 }
 document.addEventListener('touchend', unlockAudio, { passive: true });
@@ -516,12 +553,13 @@ document.addEventListener('click', unlockAudio);
 function stopAllSounds() {
   for (const osc of activeSounds) {
     try { osc.stop(); } catch (err) { /* already stopped */ }
+    try { osc.disconnect(); } catch (err) { /* already disconnected */ }
   }
   activeSounds.clear();
 }
 
 function playTone(freq, duration, type, volume, delay) {
-  if (!audioCtx || game.muted) return;
+  if (!audioCtx || audioCtx.state !== 'running' || game.muted) return;
   type = type || 'square';
   volume = volume !== undefined ? volume : 0.08;
   const start = audioCtx.currentTime + (delay || 0);
@@ -582,8 +620,8 @@ const game = {
   muted: false,
   numPlayers: 1, // 1 = vs computer, 2 = two humans
   players: [
-    { name: 'Player 1', score: 0, x: 0, y: 0, buildingIdx: 0 },
-    { name: 'Player 2', score: 0, x: 0, y: 0, buildingIdx: 0 },
+    { name: 'Player 1', score: 0, x: 0, y: 0 },
+    { name: 'Player 2', score: 0, x: 0, y: 0 },
   ],
   targetScore: 3,
   wind: 0,
@@ -612,7 +650,7 @@ const game = {
   celebrate: { active: false, frame: 0, winner: -1 },
 
   // Game over
-  gameOver: { active: false, winner: -1 },
+  gameOver: { winner: -1 },
   gameOverSnapshot: null,
 
   // Title/setup
@@ -645,8 +683,7 @@ function generateBuildings() {
     if (slopeIdx > 0) bh += dir * (6 + Math.floor(Math.random() * 10));
     bh = Math.max(50, Math.min(H - 80, bh));
 
-    const colors = [C.BLDG_GREY, C.BLDG_RED, C.BLDG_CYAN];
-    const color = colors[Math.floor(Math.random() * 3)];
+    const color = BLDG_COLORS[Math.floor(Math.random() * BLDG_COLORS.length)];
 
     buildings.push({ x, y: H - bh, w: Math.min(bw, W - x), h: bh, color });
 
@@ -659,8 +696,8 @@ function generateBuildings() {
       bh = 80 + Math.floor(Math.random() * 80);
       dir = (slope === 'up' || slope === 'invv') ? 1 : -1;
     }
-    if (slope === 'v' && slopeIdx === Math.floor(slopeLen / 2)) dir = 1;
-    if (slope === 'invv' && slopeIdx === Math.floor(slopeLen / 2)) dir = -1;
+    if (slope === 'v' && slopeIdx === Math.ceil(slopeLen / 2)) dir = 1;
+    if (slope === 'invv' && slopeIdx === Math.ceil(slopeLen / 2)) dir = -1;
   }
   return buildings;
 }
@@ -741,13 +778,11 @@ function placeGorillas(buildings) {
   const b1 = buildings[b1idx];
   game.players[0].x = Math.round(b1.x + b1.w / 2);
   game.players[0].y = b1.y;
-  game.players[0].buildingIdx = b1idx;
 
   const b2idx = Math.max(n - 2 - Math.floor(Math.random() * 2), b1idx + 1);
   const b2 = buildings[b2idx];
   game.players[1].x = Math.round(b2.x + b2.w / 2);
   game.players[1].y = b2.y;
-  game.players[1].buildingIdx = b2idx;
 }
 
 // --- Wind ---
@@ -847,44 +882,58 @@ function drawScoreboard() {
 }
 
 // --- Input Handling ---
+function enterSetup() {
+  game.state = 'SETUP';
+  game.cursorTimer = 0;
+  game.setupField = 0;
+  // Fields: 0=numPlayers, 1=p1name, 2=p2name (skipped in 1P), 3=targetScore
+  game.setupValues = ['' + game.numPlayers, game.players[0].name, game.humanP2Name, '' + game.targetScore];
+  game.setupBuffer = game.setupValues[0];
+  game.setupFresh = true;
+}
+
 document.addEventListener('keydown', function(e) {
+  // Let browser/OS shortcuts and focused links/buttons work normally
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target instanceof Element && e.target.closest('a, button')) return;
+
   ensureAudio();
 
   // Escape: return to title screen from any state (except title itself)
-  if (e.key === 'Escape' && game.state !== 'TITLE') {
-    game.state = 'TITLE';
-    game.titleFrame = 0;
-    game.banana.active = false;
-    game.explosion.active = false;
-    game.celebrate.active = false;
-    game.gameOver.active = false;
-    game.inputMsgFrames = 0;
-    stopAllSounds();
+  if (e.key === 'Escape') {
+    if (game.state !== 'TITLE') {
+      e.preventDefault();
+      game.state = 'TITLE';
+      game.titleFrame = 0;
+      game.banana.active = false;
+      game.explosion.active = false;
+      game.celebrate.active = false;
+      game.inputMsgFrames = 0;
+      stopAllSounds();
+    }
     return;
   }
 
-  // Mute toggle (M key, except during text input in SETUP). Ignore key repeat
-  // and browser/OS shortcuts such as Ctrl/Cmd+M.
+  // Mute toggle (M key, except during text input in SETUP). Ignore key repeat.
   if ((e.key === 'm' || e.key === 'M') && game.state !== 'SETUP') {
-    if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) toggleMute();
+    if (!e.repeat) toggleMute();
     return;
   }
 
   if (game.state === 'TITLE') {
-    game.state = 'SETUP';
-    game.cursorTimer = 0;
-    game.setupField = 0;
-    // Fields: 0=numPlayers, 1=p1name, 2=p2name (skipped in 1P), 3=targetScore
-    game.setupValues = ['' + game.numPlayers, game.players[0].name, game.humanP2Name, '' + game.targetScore];
-    game.setupBuffer = game.setupValues[0];
-    game.setupFresh = true;
+    if (e.key === 'Enter' || e.key.length === 1) {
+      e.preventDefault();
+      enterSetup();
+    }
     return;
   }
 
   if (game.state === 'GAME_OVER') {
     if (e.key === 'y' || e.key === 'Y') {
+      e.preventDefault();
       startNewGame();
     } else if (e.key === 'n' || e.key === 'N') {
+      e.preventDefault();
       game.state = 'TITLE';
       game.titleFrame = 0;
     }
@@ -904,12 +953,15 @@ document.addEventListener('keydown', function(e) {
 
 function handleSetupInput(e) {
   if (e.key === 'Enter') {
-    game.setupValues[game.setupField] = game.setupBuffer || game.setupValues[game.setupField];
+    e.preventDefault();
+    const trimmed = game.setupBuffer.trim();
+    game.setupValues[game.setupField] = trimmed || game.setupValues[game.setupField];
     game.setupField++;
 
     // After numPlayers field, clamp it; in 1P mode skip the player 2 name
     if (game.setupField === 1) {
-      game.numPlayers = Math.max(1, Math.min(2, parseInt(game.setupValues[0], 10) || 1));
+      const parsed = parseInt(game.setupValues[0], 10);
+      game.numPlayers = Number.isNaN(parsed) ? 1 : Math.max(1, Math.min(2, parsed));
       game.setupValues[0] = '' + game.numPlayers;
     }
     if (game.setupField === 2 && game.numPlayers === 1) {
@@ -917,14 +969,15 @@ function handleSetupInput(e) {
     }
 
     if (game.setupField >= 4) {
-      game.players[0].name = game.setupValues[1] || 'Player 1';
+      game.players[0].name = game.setupValues[1].trim() || 'Player 1';
       if (game.numPlayers === 2) {
-        game.humanP2Name = game.setupValues[2] || 'Player 2';
+        game.humanP2Name = game.setupValues[2].trim() || 'Player 2';
         game.players[1].name = game.humanP2Name;
       } else {
         game.players[1].name = 'Computer';
       }
-      game.targetScore = Math.max(1, Math.min(TARGET_SCORE_MAX, parseInt(game.setupValues[3], 10) || 3));
+      const parsedScore = parseInt(game.setupValues[3], 10);
+      game.targetScore = Number.isNaN(parsedScore) ? 3 : Math.max(1, Math.min(TARGET_SCORE_MAX, parsedScore));
       startNewGame();
       return;
     }
@@ -932,12 +985,18 @@ function handleSetupInput(e) {
     game.setupFresh = true;
     playMenuBeep();
   } else if (e.key === 'Backspace') {
+    e.preventDefault();
     game.setupBuffer = game.setupBuffer.slice(0, -1);
     game.setupFresh = false;
   } else if (e.key.length === 1) {
     // Fields 0 (num players) and 3 (target score) are numeric only and short
     const numericField = game.setupField === 0 || game.setupField === 3;
-    if (numericField && !(e.key >= '0' && e.key <= '9')) return;
+    if (numericField) {
+      if (!(e.key >= '0' && e.key <= '9')) return;
+    } else if (!FONT_DATA[e.key.toUpperCase()]) {
+      return;
+    }
+    e.preventDefault();
     const maxLen = game.setupField === 0 ? 1 : game.setupField === 3 ? 2 : NAME_MAX_LENGTH;
     // First keystroke replaces the pre-filled default instead of appending to it
     if (game.setupFresh) {
@@ -950,6 +1009,7 @@ function handleSetupInput(e) {
 
 function handleGameInput(e) {
   if (e.key === 'Enter') {
+    e.preventDefault();
     const val = parseFloat(game.inputBuffer);
     const isAngle = game.inputField === 'angle';
     const min = isAngle ? ANGLE_MIN : VELOCITY_MIN;
@@ -973,8 +1033,10 @@ function handleGameInput(e) {
       startThrow();
     }
   } else if (e.key === 'Backspace') {
+    e.preventDefault();
     game.inputBuffer = game.inputBuffer.slice(0, -1);
   } else if ((e.key >= '0' && e.key <= '9') || (e.key === '.' && !game.inputBuffer.includes('.'))) {
+    e.preventDefault();
     if (game.inputBuffer.length < INPUT_MAX_LENGTH) {
       game.inputBuffer += e.key;
     }
@@ -986,53 +1048,129 @@ function isAiTurn() {
   return game.numPlayers === 1 && game.turn === 1;
 }
 
+// Check whether a simulated shot reaches the target without hitting buildings or self
+function isAiPathClear(sx, sy, vx, vy, windEffect, maxT) {
+  let prevX = sx, prevY = sy;
+  const s = COLLISION_SPREAD;
+  for (let t = PHYSICS_DT; t <= maxT + PHYSICS_DT; t += PHYSICS_DT) {
+    const x = sx + vx * t + 0.5 * windEffect * t * t;
+    const y = sy + vy * t + 0.5 * GRAVITY * t * t;
+    const dx = x - prevX, dy = y - prevY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const steps = Math.max(1, Math.ceil(dist / COLLISION_STEP));
+    for (let i = 1; i <= steps; i++) {
+      const frac = i / steps;
+      const cx = prevX + dx * frac;
+      const cy = prevY + dy * frac;
+      if (cx < 0 || cx >= W || cy < 0 || cy >= H) continue;
+      const hitG = hitTestGorilla(cx, cy);
+      if (hitG === 0) return true;
+      if (hitG === 1) return false;
+      if (isSolidAt(cx, cy) || isSolidAt(cx - s, cy) || isSolidAt(cx + s, cy) ||
+          isSolidAt(cx, cy - s) || isSolidAt(cx, cy + s)) {
+        return false;
+      }
+    }
+    prevX = x;
+    prevY = y;
+  }
+  return true;
+}
+
 function aiCalculateShot() {
-  // Pick a random loft angle, then brute-force search for the velocity that
-  // lands closest to the target. Add error that shrinks as the AI misses.
+  // Search across candidate angles (including flatter arcs for headwinds and
+  // steeper arcs to clear tall buildings), preferring a clear path to the target.
+  // Add error that shrinks as the AI misses.
   const me = game.players[1];
   const target = game.players[0];
   const sx = me.x;
   const sy = me.y - GORILLA_H - BANANA_LAUNCH_OFFSET;
   const tx = target.x;
   const ty = target.y - GORILLA_H / 2;
-
-  const baseAngle = 55 + Math.random() * 20;
-  const angleRad = baseAngle * Math.PI / 180;
   const windEffect = game.wind / WIND_DIVISOR;
-  const cosA = Math.cos(angleRad);
-  const sinA = Math.sin(angleRad);
 
-  let bestV = 60;
-  let bestDist = Infinity;
-  for (let v = AI_VELOCITY_SEARCH_START; v <= VELOCITY_MAX; v += AI_VELOCITY_SEARCH_STEP) {
-    // Simulate trajectory
-    const vxSim = -cosA * v;
-    const vySim = -sinA * v;
-    let hitX = sx, hitY = sy, prevY = sy;
-    for (let t = PHYSICS_DT; t < AI_SIM_TIME_MAX; t += PHYSICS_DT) {
-      hitX = sx + vxSim * t + 0.5 * windEffect * t * t;
-      hitY = sy + vySim * t + 0.5 * GRAVITY * t * t;
-      // Only stop on a real downward crossing of the target height, so a target
-      // higher than the launch point is not "reached" on the first tick.
-      if (vySim + GRAVITY * t > 0 && prevY < ty && hitY >= ty) break;
-      if (hitX < -OFF_SCREEN_MARGIN || hitY > H + OFF_SCREEN_MARGIN) break;
-      prevY = hitY;
+  const baseAngles = [30, 42, 54, 62, 70, 78, 83].map(function(a) {
+    return Math.max(AI_ANGLE_MIN, Math.min(AI_ANGLE_MAX, a + (Math.random() - 0.5) * 6));
+  });
+  // Shuffle so the AI varies its arc among equally clear shots
+  for (let i = baseAngles.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = baseAngles[i];
+    baseAngles[i] = baseAngles[j];
+    baseAngles[j] = tmp;
+  }
+
+  let bestClear = null;
+  let bestFallback = null;
+
+  for (let ai = 0; ai < baseAngles.length; ai++) {
+    const angle = baseAngles[ai];
+    const angleRad = angle * Math.PI / 180;
+    const cosA = Math.cos(angleRad);
+    const sinA = Math.sin(angleRad);
+
+    let angleBestV = -1;
+    let angleBestDist = Infinity;
+    let angleBestT = 0;
+
+    for (let v = AI_VELOCITY_SEARCH_START; v <= VELOCITY_MAX; v += AI_VELOCITY_SEARCH_STEP) {
+      const vxSim = -cosA * v;
+      const vySim = -sinA * v;
+      let prevX = sx, prevY = sy;
+      let crossed = false;
+      let crossX = sx;
+      let crossT = 0;
+
+      for (let t = PHYSICS_DT; t < AI_SIM_TIME_MAX; t += PHYSICS_DT) {
+        const hitX = sx + vxSim * t + 0.5 * windEffect * t * t;
+        const hitY = sy + vySim * t + 0.5 * GRAVITY * t * t;
+        // Only count a real downward crossing of the target height
+        if (vySim + GRAVITY * t > 0 && prevY <= ty && hitY >= ty) {
+          const frac = hitY === prevY ? 1 : (ty - prevY) / (hitY - prevY);
+          crossX = prevX + (hitX - prevX) * frac;
+          crossT = t;
+          crossed = true;
+          break;
+        }
+        if (hitX < -OFF_SCREEN_MARGIN || hitX > W + OFF_SCREEN_MARGIN || hitY > H + OFF_SCREEN_MARGIN) break;
+        prevX = hitX;
+        prevY = hitY;
+      }
+
+      if (!crossed) continue;
+      const dist = Math.abs(crossX - tx);
+      if (dist < angleBestDist) {
+        angleBestDist = dist;
+        angleBestV = v;
+        angleBestT = crossT;
+      }
     }
-    const dist = Math.abs(hitX - tx);
-    if (dist < bestDist) {
-      bestDist = dist;
-      bestV = v;
+
+    if (angleBestV < 0) continue;
+
+    if (!bestFallback || angleBestDist < bestFallback.dist) {
+      bestFallback = { angle: angle, v: angleBestV, dist: angleBestDist };
+    }
+
+    if (angleBestDist < 30 && (!bestClear || angleBestDist < bestClear.dist)) {
+      const vxBest = -cosA * angleBestV;
+      const vyBest = -sinA * angleBestV;
+      if (isAiPathClear(sx, sy, vxBest, vyBest, windEffect, angleBestT)) {
+        bestClear = { angle: angle, v: angleBestV, dist: angleBestDist };
+      }
     }
   }
+
+  const chosen = bestClear || bestFallback || { angle: 65, v: 60 };
 
   // Add error that decreases as AI misses more (it "learns")
   const errorScale = Math.max(AI_ERROR_MIN, AI_ERROR_START - game.aiMissCount * AI_ERROR_STEP);
   const angleError = (Math.random() - 0.5) * AI_ANGLE_ERROR_FACTOR * errorScale;
-  const velError = (Math.random() - 0.5) * bestV * 0.4 * errorScale;
+  const velError = (Math.random() - 0.5) * chosen.v * 0.4 * errorScale;
 
   return {
-    angle: Math.round(Math.max(AI_ANGLE_MIN, Math.min(AI_ANGLE_MAX, baseAngle + angleError))),
-    velocity: Math.round(Math.max(AI_VELOCITY_MIN, Math.min(VELOCITY_MAX, bestV + velError))),
+    angle: Math.round(Math.max(AI_ANGLE_MIN, Math.min(AI_ANGLE_MAX, chosen.angle + angleError))),
+    velocity: Math.round(Math.max(AI_VELOCITY_MIN, Math.min(VELOCITY_MAX, chosen.v + velError))),
   };
 }
 
@@ -1176,16 +1314,9 @@ function updateExplosion() {
 
   e.frame++;
 
-  if (e.frame <= EXPLODE_ANIM_FRAMES) {
-    const radius = Math.round((e.frame / EXPLODE_ANIM_FRAMES) * e.maxRadius);
-    drawSceneWithGorillas();
-    fillCircle(e.x, e.y, radius, C.EXPLOSION);
-    drawOverlays();
-  } else if (e.frame === EXPLODE_ANIM_FRAMES + 1) {
+  if (e.frame === EXPLODE_ANIM_FRAMES + 1) {
     // Destroy building: clear area in scene buffer
     clearSceneCircle(e.x, e.y, e.maxRadius);
-    drawSceneWithGorillas(e.hitPlayer);
-    drawOverlays();
   } else if (e.frame > EXPLODE_ANIM_FRAMES + 10) {
     e.active = false;
 
@@ -1201,6 +1332,18 @@ function updateExplosion() {
     } else {
       switchTurn();
     }
+  }
+}
+
+function drawExplosion() {
+  const e = game.explosion;
+  if (!e.active) return;
+
+  if (e.frame <= EXPLODE_ANIM_FRAMES) {
+    const radius = Math.round((e.frame / EXPLODE_ANIM_FRAMES) * e.maxRadius);
+    drawSceneWithGorillas();
+    fillCircle(e.x, e.y, radius, C.EXPLOSION);
+    drawOverlays();
   } else {
     drawSceneWithGorillas(e.hitPlayer);
     drawOverlays();
@@ -1232,8 +1375,8 @@ function updateCelebrate() {
     const winner = game.celebrate.winner;
     if (game.players[winner].score >= game.targetScore) {
       game.state = 'GAME_OVER';
-      game.gameOver.active = true;
       game.gameOver.winner = winner;
+      game.gameOverSnapshot = null;
       game.titleFrame = 0;
     } else {
       startNewRound();
@@ -1280,7 +1423,7 @@ function startNewRound() {
 function startNewGame() {
   game.players[0].score = 0;
   game.players[1].score = 0;
-  game.gameOver.active = false;
+  game.gameOverSnapshot = null;
   startNewRound();
 }
 
@@ -1316,18 +1459,16 @@ function titleBuildingHeight(i) {
 
 function drawTitleScreen() {
   clearToSky();
-  game.titleFrame++;
 
   // Decorative buildings at bottom
   for (let i = 0; i < 11; i++) {
     const bx = i * 60;
     const bh = titleBuildingHeight(i);
-    const colors = [C.BLDG_GREY, C.BLDG_RED, C.BLDG_CYAN];
-    fillRect(bx, H - bh, 58, bh, colors[i % 3]);
+    fillRect(bx, H - bh, 58, bh, BLDG_COLORS[i % BLDG_COLORS.length]);
     // A few windows
-    for (let wy = H - bh + 5; wy + 7 < H - 2; wy += 15) {
-      for (let wx = bx + 3; wx + 4 < bx + 56; wx += 10) {
-        if (Math.sin(wx * 7 + wy * 3) > 0) fillRect(wx, wy, 4, 7, C.WIN_LIT);
+    for (let wy = H - bh + 5; wy + WIN_H < H - 2; wy += WIN_SPACING_V) {
+      for (let wx = bx + 3; wx + WIN_W < bx + 56; wx += WIN_SPACING_H) {
+        if (Math.sin(wx * 7 + wy * 3) > 0) fillRect(wx, wy, WIN_W, WIN_H, C.WIN_LIT);
       }
     }
   }
@@ -1359,12 +1500,14 @@ function drawSetupScreen() {
 
   const labels = ['NUMBER OF PLAYERS (1 OR 2):', 'PLAYER 1 NAME:', 'PLAYER 2 NAME:', 'POINTS TO WIN:'];
   const startY = 70;
+  let row = 0;
 
   for (let i = 0; i < 4; i++) {
     // Skip player 2 name in 1P mode
     if (i === 2 && game.numPlayers === 1) continue;
 
-    const y = startY + i * 40;
+    const y = startY + row * 40;
+    row++;
     drawText(labels[i], 80, y, C.WHITE, 1);
 
     if (i === game.setupField) {
@@ -1382,35 +1525,29 @@ function drawSetupScreen() {
 
 // --- Game Over Screen ---
 function drawGameOverScreen() {
-  game.titleFrame++;
+  const winner = game.players[game.gameOver.winner];
 
-  // Draw once then overlay
-  if (game.titleFrame === 1) {
+  // Snapshot dimmed playfield once so the semi-transparent overlay never stacks
+  if (!game.gameOverSnapshot) {
     restoreScene();
+    drawGorilla(winner.x, winner.y, 3);
     drawOverlays();
-  }
-
-  // Semi-transparent overlay (only draw once to avoid stacking)
-  if (game.titleFrame === 2) {
     ctx.fillStyle = C.OVERLAY;
     ctx.fillRect(0, 0, W, H);
     game.gameOverSnapshot = ctx.getImageData(0, 0, W, H);
   }
 
-  if (game.titleFrame >= 2) {
-    if (game.gameOverSnapshot) ctx.putImageData(game.gameOverSnapshot, 0, 0);
+  ctx.putImageData(game.gameOverSnapshot, 0, 0);
 
-    const winner = game.players[game.gameOver.winner];
-    drawTextCentered('GAME OVER!', 80, C.EXPLOSION, 3);
-    drawTextCentered(winner.name.toUpperCase() + ' WINS!', 120, C.SUN_YELLOW, 2);
+  drawTextCentered('GAME OVER!', 80, C.EXPLOSION, 3);
+  drawTextCentered(winner.name.toUpperCase() + ' WINS!', 120, C.SUN_YELLOW, 2);
 
-    const s1 = game.players[0].name + ': ' + game.players[0].score;
-    const s2 = game.players[1].name + ': ' + game.players[1].score;
-    drawTextCentered(s1 + '   ' + s2, 170, C.WHITE, 1);
+  const s1 = game.players[0].name + ': ' + game.players[0].score;
+  const s2 = game.players[1].name + ': ' + game.players[1].score;
+  drawTextCentered(s1 + '   ' + s2, 170, C.WHITE, 1);
 
-    if (Math.floor(game.titleFrame / 30) % 2 === 0) {
-      drawTextCentered('PLAY AGAIN? (Y/N)', 220, C.WHITE, 1);
-    }
+  if (Math.floor(game.titleFrame / 30) % 2 === 0) {
+    drawTextCentered('PLAY AGAIN? (Y/N)', 220, C.WHITE, 1);
   }
 }
 
@@ -1420,21 +1557,58 @@ let lastTime = 0;
 let accumulator = 0;
 
 function gameLoop(timestamp) {
-  if (lastTime === 0) lastTime = timestamp;
-  accumulator += timestamp - lastTime;
-  lastTime = timestamp;
+  if (lastTime === 0) {
+    lastTime = timestamp;
+    gameRender();
+  } else {
+    accumulator += timestamp - lastTime;
+    lastTime = timestamp;
 
-  // Cap accumulator to avoid spiral-of-death on tab-away
-  if (accumulator > FRAME_MS * 5) accumulator = FRAME_MS * 5;
+    // Cap accumulator to avoid spiral-of-death on tab-away
+    if (accumulator > FRAME_MS * 5) accumulator = FRAME_MS * 5;
 
-  while (accumulator >= FRAME_MS) {
-    accumulator -= FRAME_MS;
-    gameTick();
+    while (accumulator >= FRAME_MS) {
+      accumulator -= FRAME_MS;
+      gameUpdate();
+    }
+    gameRender();
   }
   requestAnimationFrame(gameLoop);
 }
 
-function gameTick() {
+function gameUpdate() {
+  switch (game.state) {
+    case 'TITLE':
+    case 'GAME_OVER':
+      game.titleFrame++;
+      break;
+
+    case 'SETUP':
+      game.cursorTimer++;
+      break;
+
+    case 'INPUT':
+      updateAi();
+      if (game.state !== 'INPUT') break; // AI just threw
+      if (game.inputMsgFrames > 0) game.inputMsgFrames--;
+      game.cursorTimer++;
+      break;
+
+    case 'THROWING':
+      updateBanana();
+      break;
+
+    case 'EXPLODING':
+      updateExplosion();
+      break;
+
+    case 'CELEBRATE':
+      updateCelebrate();
+      break;
+  }
+}
+
+function gameRender() {
   switch (game.state) {
     case 'TITLE':
       drawTitleScreen();
@@ -1445,9 +1619,6 @@ function gameTick() {
       break;
 
     case 'INPUT':
-      updateAi();
-      if (game.state !== 'INPUT') break; // AI just threw
-      if (game.inputMsgFrames > 0) game.inputMsgFrames--;
       drawSceneWithGorillas();
       drawOverlays();
       if (isAiTurn()) {
@@ -1456,38 +1627,32 @@ function gameTick() {
         if (Math.floor(game.cursorTimer / 15) % 2 === 0) {
           drawText('THINKING...', promptX, 32, C.SUN_YELLOW, 1);
         }
-        game.cursorTimer++;
       } else {
         drawInputPrompt();
       }
       break;
 
     case 'THROWING':
-      updateBanana();
-      if (game.state === 'THROWING' && game.banana.active) {
+      if (game.banana.active) {
         drawSceneWithGorillas(-1, game.turn, game.throwArm);
-        drawSun(game.sunShocked);
-        drawScoreboard();
-        drawWindArrow();
+        drawOverlays();
         const rot = Math.floor(game.banana.t * 5) % 4;
         drawBanana(game.banana.x, game.banana.y, rot);
       }
       break;
 
     case 'EXPLODING':
-      updateExplosion();
+      drawExplosion();
       break;
 
     case 'CELEBRATE':
       drawCelebration();
-      updateCelebrate();
       break;
 
     case 'GAME_OVER':
       drawGameOverScreen();
       break;
   }
-
 }
 
 // --- Start ---
